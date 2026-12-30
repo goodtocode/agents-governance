@@ -10,23 +10,42 @@ on:
       - main
     paths:
       - .github/workflows/agents-governance-nuget.yml
+      - .github/scripts/ci/**
+      - .github/agents.md
+      - .github/copilot-instructions.md
+      - Directory.Build.props
+      - Directory.Build.targets
+      - global.json
+      - Goodtocode.Agents.Governance.slnx
       - src/**
   push:
     branches:
       - main
     paths:
       - .github/workflows/agents-governance-nuget.yml
+      - .github/scripts/ci/**
+      - .github/agents.md
+      - .github/copilot-instructions.md
+      - Directory.Build.props
+      - Directory.Build.targets
+      - global.json
+      - Goodtocode.Agents.Governance.slnx
       - src/**
   workflow_dispatch:
     inputs:
       environment:
         description: "Environment to run"
+        type: choice
+        options:
+          - production
+          - all
         required: true
-        default: "development"
+        default: "production"
       runcd:
         description: "Run CD pipeline"
+        type: boolean
         required: true
-        default: "false"
+        default: false
 
 permissions:
   id-token: write
@@ -48,9 +67,6 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     environment: development
-    strategy:
-      matrix:
-        DOTNET_VERSION: ["10.x"]
     env:
       RUNTIME_ENV: "Development"
       CONFIGURATION: "Release"
@@ -60,17 +76,32 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-      - name: dotnet version ${{ matrix.DOTNET_VERSION }}
+      - name: Install supported .NET SDKs
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: ${{ matrix.DOTNET_VERSION }}
+          dotnet-version: |
+            8.0.x
+            10.0.x
+            11.0.101
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/*.slnx', '**/*.csproj', '**/packages.lock.json', 'Directory.Build.props', 'Directory.Build.targets') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
 
       - name: Get Semantic Version
         id: get_version
         run: |
-          $json = & "${{ env.SCRIPTS_PATH }}/ci/Get-Version.ps1" -Major ${{ env.VERSION_MAJOR }} -Minor ${{ env.VERSION_MINOR }} -Patch $env:GITHUB_RUN_NUMBER
+          $preRelease = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:GITHUB_REF -ne 'refs/heads/main') { "-preview.$env:GITHUB_RUN_ATTEMPT" } else { '' }
+          $json = & "${{ env.SCRIPTS_PATH }}/ci/Get-Version.ps1" -Major ${{ env.VERSION_MAJOR }} -Minor ${{ env.VERSION_MINOR }} -Patch $env:GITHUB_RUN_NUMBER -PreRelease $preRelease
           $versionObj = ($json | ConvertFrom-Json)
+          echo "PRERELEASE=$preRelease" >> $env:GITHUB_OUTPUT
           echo "SEMANTIC_VERSION=$($versionObj.SemanticVersion)" >> $env:GITHUB_OUTPUT
           echo "FILE_VERSION=$($versionObj.FileVersion)" >> $env:GITHUB_OUTPUT
           echo "ASSEMBLY_VERSION=$($versionObj.AssemblyVersion)" >> $env:GITHUB_OUTPUT
@@ -79,7 +110,7 @@ jobs:
 
       - name: Set-Version.ps1
         run: |
-          $version = ${{ env.SCRIPTS_PATH }}/ci/Set-Version.ps1 -Path ${{ env.SRC_PATH }} -VersionToReplace 1.0.0 -Major ${{ env.VERSION_MAJOR }} -Minor ${{ env.VERSION_MINOR }} -Patch $env:GITHUB_RUN_NUMBER
+          $version = ${{ env.SCRIPTS_PATH }}/ci/Set-Version.ps1 -Path ${{ env.SRC_PATH }} -VersionToReplace 1.0.0 -Major ${{ env.VERSION_MAJOR }} -Minor ${{ env.VERSION_MINOR }} -Patch $env:GITHUB_RUN_NUMBER -PreRelease "${{ steps.get_version.outputs.PRERELEASE }}"
           echo $version
           echo "VERSION=$version" >> $GITHUB_ENV
         shell: pwsh
@@ -94,25 +125,80 @@ jobs:
         with:
           languages: csharp
 
-      - name: Build
+      - name: Restore and audit
         run: |
-          dotnet build ${{ env.SRC_SLN }} --configuration ${{ env.CONFIGURATION }}
+          $restoreArgs = @('restore', '${{ env.SRC_SLN }}', '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low', '-warnaserror')
+          if (Get-ChildItem -Path . -Filter packages.lock.json -Recurse -File) {
+            $restoreArgs += '--locked-mode'
+          }
+          else {
+            $restoreArgs += '--force-evaluate'
+          }
+          dotnet @restoreArgs
+          if ($LASTEXITCODE -ne 0) { throw "Restore failed with exit code $LASTEXITCODE." }
         shell: pwsh
 
-      - name: Test
-        run: dotnet test ${{ env.SRC_SLN }} --configuration ${{ env.CONFIGURATION }} --no-build
+      - name: Audit packages
+        run: dotnet list ${{ env.SRC_SLN }} package --vulnerable --include-transitive
         shell: pwsh
 
-      - name: Pack NuGet package
+      - name: Verify format
+        run: dotnet format ${{ env.SRC_SLN }} --no-restore --verify-no-changes --severity warn
+        shell: pwsh
+
+      - name: Build without warnings
         run: |
-          dotnet pack ${{ env.SRC_PATH }}/${{ env.PROJECT_PATH }}/${{ env.PROJECT_FILE }} --configuration ${{ env.CONFIGURATION }} --no-build --output nupkg_output --version ${{ steps.get_version.outputs.SEMANTIC_VERSION }}
+          dotnet build ${{ env.SRC_SLN }} --configuration ${{ env.CONFIGURATION }} --no-restore -warnaserror
+        shell: pwsh
+
+      - name: Test every target framework
+        run: |
+          foreach ($framework in @('net8.0', 'net10.0', 'net11.0')) {
+            $resultPath = "TestResults/$framework"
+            dotnet test ${{ env.SRC_PATH }}/${{ env.TEST_PATH }}/${{ env.TEST_PROJECT }} --configuration ${{ env.CONFIGURATION }} --framework $framework --no-build --logger "trx;LogFileName=test-results.trx" --results-directory $resultPath
+            if ($LASTEXITCODE -ne 0) { throw "Tests failed for $framework." }
+          }
+        shell: pwsh
+
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: dotnet-results-all
+          path: TestResults
+          if-no-files-found: warn
+
+      - name: Generate coverage with failure gate
+        run: |
+          & ${{ env.SCRIPTS_PATH }}/ci/Get-CodeCoverage.ps1 -Configuration ${{ env.CONFIGURATION }} -TestRootPath ${{ env.SRC_PATH }}
+        shell: pwsh
+
+      - name: Upload coverage results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-results
+          path: ${{ env.SRC_PATH }}/TestResults/Coverage
+          if-no-files-found: warn
+
+      - name: Pack NuGet and symbol packages without warnings
+        run: |
+          dotnet pack ${{ env.SRC_PATH }}/${{ env.PROJECT_PATH }}/${{ env.PROJECT_FILE }} --configuration ${{ env.CONFIGURATION }} --no-build --no-restore --output nupkg_output --version ${{ steps.get_version.outputs.SEMANTIC_VERSION }} -warnaserror -p:EnablePackageValidation=true
+        shell: pwsh
+
+      - name: Validate NuGet package compatibility
+        run: |
+          $package = Get-ChildItem nupkg_output/*.nupkg | Select-Object -First 1
+          & ${{ env.SCRIPTS_PATH }}/ci/Test-NuGetPackage.ps1 -PackagePath $package.FullName
         shell: pwsh
 
       - name: Upload NuGet package artifact
         uses: actions/upload-artifact@v7
         with:
           name: nuget-package
-          path: nupkg_output/*.nupkg
+          path: |
+            nupkg_output/*.nupkg
+            nupkg_output/*.snupkg
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
@@ -124,11 +210,9 @@ jobs:
     needs: ci
     if: |
         (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-        (github.event_name == 'workflow_dispatch' && (github.event.inputs.runcd == 'true' || github.event.inputs.runcd == true) && github.event.inputs.environment == 'production')
+        (github.event_name == 'workflow_dispatch' && inputs.runcd && (inputs.environment == 'production' || inputs.environment == 'all'))
+    # Approval is enforced by the GitHub production environment required reviewers, never by YAML alone.
     environment: production
-    strategy:
-      matrix:
-        DOTNET_VERSION: ["10.x"]
     env:
       NUGET_OUTPUT: "nupkg_output"
     steps:
@@ -137,6 +221,13 @@ jobs:
         with:
           name: nuget-package
           path: ${{ env.NUGET_OUTPUT }}
+
+      - name: Log pre-publish package and context
+        run: |
+          Get-ChildItem "${{ env.NUGET_OUTPUT }}/*.nupkg" | ForEach-Object {
+            Write-Host "Pre-publish package=$($_.BaseName) ref=$env:GITHUB_REF event=$env:GITHUB_EVENT_NAME"
+          }
+        shell: pwsh
 
       - name: NuGet Login (OIDC trusted publishing)
         id: login

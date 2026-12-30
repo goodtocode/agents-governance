@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup Condition="'$(IsPackable)' == 'true'">
+    <EnablePackageValidation>true</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.405" PrivateAssets="All" />
+  </ItemGroup>
+
+  <Target Name="ValidatePackageMetadata"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(IsPackable)' == 'true'">
+    <Error Condition="'$(PackageId)' == ''" Text="PackageId is required for packable projects." />
+    <Error Condition="'$(Authors)' == ''" Text="Authors is required for packable projects." />
+    <Error Condition="'$(Description)' == ''" Text="Description is required for packable projects." />
+    <Error Condition="'$(PackageProjectUrl)' == ''" Text="PackageProjectUrl is required for packable projects." />
+    <Error Condition="'$(RepositoryUrl)' == ''" Text="RepositoryUrl is required for packable projects." />
+    <Error Condition="'$(PackageLicenseExpression)' == ''" Text="PackageLicenseExpression is required for packable projects." />
+    <Error Condition="'$(PackageReadmeFile)' == ''" Text="PackageReadmeFile is required for packable projects." />
+    <Error Condition="'$(PackageIcon)' == ''" Text="PackageIcon is required for packable projects." />
+  </Target>
+</Project>
