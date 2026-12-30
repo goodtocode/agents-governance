@@ -98,8 +98,10 @@ jobs:
       - name: Get Semantic Version
         id: get_version
         run: |
-          $json = & "${{ env.SCRIPTS_PATH }}/ci/Get-Version.ps1" -Major ${{ env.VERSION_MAJOR }} -Minor ${{ env.VERSION_MINOR }} -Patch $env:GITHUB_RUN_NUMBER
+          $preRelease = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:GITHUB_REF -ne 'refs/heads/main') { "-preview.$env:GITHUB_RUN_ATTEMPT" } else { '' }
+          $json = & "${{ env.SCRIPTS_PATH }}/ci/Get-Version.ps1" -Major ${{ env.VERSION_MAJOR }} -Minor ${{ env.VERSION_MINOR }} -Patch $env:GITHUB_RUN_NUMBER -PreRelease $preRelease
           $versionObj = ($json | ConvertFrom-Json)
+          echo "PRERELEASE=$preRelease" >> $env:GITHUB_OUTPUT
           echo "SEMANTIC_VERSION=$($versionObj.SemanticVersion)" >> $env:GITHUB_OUTPUT
           echo "FILE_VERSION=$($versionObj.FileVersion)" >> $env:GITHUB_OUTPUT
           echo "ASSEMBLY_VERSION=$($versionObj.AssemblyVersion)" >> $env:GITHUB_OUTPUT
@@ -108,7 +110,7 @@ jobs:
 
       - name: Set-Version.ps1
         run: |
-          $version = ${{ env.SCRIPTS_PATH }}/ci/Set-Version.ps1 -Path ${{ env.SRC_PATH }} -VersionToReplace 1.0.0 -Major ${{ env.VERSION_MAJOR }} -Minor ${{ env.VERSION_MINOR }} -Patch $env:GITHUB_RUN_NUMBER
+          $version = ${{ env.SCRIPTS_PATH }}/ci/Set-Version.ps1 -Path ${{ env.SRC_PATH }} -VersionToReplace 1.0.0 -Major ${{ env.VERSION_MAJOR }} -Minor ${{ env.VERSION_MINOR }} -Patch $env:GITHUB_RUN_NUMBER -PreRelease "${{ steps.get_version.outputs.PRERELEASE }}"
           echo $version
           echo "VERSION=$version" >> $GITHUB_ENV
         shell: pwsh
@@ -209,6 +211,7 @@ jobs:
     if: |
         (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
         (github.event_name == 'workflow_dispatch' && inputs.runcd && (inputs.environment == 'production' || inputs.environment == 'all'))
+    # Approval is enforced by the GitHub production environment required reviewers, never by YAML alone.
     environment: production
     env:
       NUGET_OUTPUT: "nupkg_output"
@@ -218,6 +221,13 @@ jobs:
         with:
           name: nuget-package
           path: ${{ env.NUGET_OUTPUT }}
+
+      - name: Log pre-publish package and context
+        run: |
+          Get-ChildItem "${{ env.NUGET_OUTPUT }}/*.nupkg" | ForEach-Object {
+            Write-Host "Pre-publish package=$($_.BaseName) ref=$env:GITHUB_REF event=$env:GITHUB_EVENT_NAME"
+          }
+        shell: pwsh
 
       - name: NuGet Login (OIDC trusted publishing)
         id: login

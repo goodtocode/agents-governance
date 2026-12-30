@@ -51,3 +51,10 @@ When modifying docs, keep terms aligned with Sprint 0 artifacts:
 - Do not alter `<Version>`, `<FileVersion>`, `<AssemblyVersion>`, `<InformationalVersion>`, or pin temporary versions (for example `9.9.0-local`) in any `.csproj`, and do not force version bumps.
 - Versioning is owned by `.github/scripts/ci/Set-Version.ps1` and `Get-Version.ps1`, driven by `VERSION_MAJOR`/`VERSION_MINOR` in the workflow. Only the maintainer changes those, and only when asked.
 - For local cross-repo testing, do not edit project files; ask the maintainer how to consume a local build.
+
+## NuGet CI/CD release controls
+- Treat the NuGet CI job (`development`) as the required validation gate; CD (`production`) must `need` CI and may publish only after protected-environment approval.
+- Stable releases publish only after successful CI on `main`; manual feature-branch runs always produce preview versions and require explicit CD plus production approval.
+- Keep OIDC trusted publishing through `NuGet/login`; never add a long-lived NuGet API key.
+- Keep package, symbol, vulnerability, coverage, TFM, and real consumer restore/build validation gates intact. Documentation-only changes under `docs/**` do not trigger NuGet CI.
+- GitHub production reviewers and NuGet.org trusted publishing approval are external environment configuration, not guarantees in workflow YAML.
