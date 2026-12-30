@@ -1,16 +1,11 @@
-# Replace placeholder owners with real GitHub users or teams.
-
 # Default ownership
-* @OWNER
+* @goodtocode
 
-# AI and governance knowledge framework
-/.github/ @OWNER
-/docs/governance/ @OWNER
-/docs/product/ @OWNER
+# Repository automation and governance
+/.github/ @goodtocode
+/docs/ @goodtocode
+/Directory.Build.* @goodtocode
+/global.json @goodtocode
 
-# Architecture-critical code
-/src/Core.Domain/ @OWNER
-/src/Core.Application/ @OWNER
-/src/Infrastructure.AgentFramework/ @OWNER
-/src/Presentation.Api/ @OWNER
-/src/Presentation.Web/ @OWNER
+# Library and tests
+/src/ @goodtocode

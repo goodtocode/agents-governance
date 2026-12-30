@@ -7,6 +7,11 @@ updates:
       day: "monday"
       time: "06:00"
     open-pull-requests-limit: 10
+    ignore:
+      - dependency-name: "Microsoft.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
     assignees:
       - "goodtocode"
     groups:

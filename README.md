@@ -1,4 +1,25 @@
-# Goodtocode.Agents.Governance Quick Start
+﻿# Goodtocode.Agents.Governance Quick Start
+
+## .NET support policy
+
+- `.NET 11` is the primary/current development and validation target.
+- Libraries publish compatibility assets for the current .NET release plus the two previous LTS releases supported by this policy. Today that is `net11.0`, `net10.0`, and `net8.0`.
+- When the current .NET release is LTS, publish only the current LTS and the previous LTS.
+- When support rolls forward, retire the oldest TFM in the next major package release after consumer-impact review and CI consumer validation.
+- `net8.0` is retained as legacy LTS compatibility; it is no longer Microsoft-serviced, so new applications must not deploy on .NET 8.
+- Package dependency groups are aligned to each TFM's Microsoft major version. Net10/Net8 consumers are never required to absorb .NET 11 dependencies merely because the package author develops with the current SDK.
+
+## Framework policy
+
+The package is built with **.NET 11 as the primary/current target**, plus the two previous LTS targets:
+
+| Target | Role |
+| --- | --- |
+| `net11.0` | Primary/current STS target |
+| `net10.0` | Previous LTS compatibility target |
+| `net8.0` | Older LTS compatibility target; Microsoft no longer services .NET 8, so new deployments should not use it |
+
+When the current .NET release is LTS, the package will support the current LTS plus the previous LTS. NuGet selects the matching asset, so net8/net10 consumers are not required to move to .NET 11.
 
 [![NuGet CI/CD](https://github.com/goodtocode/agents-governance/actions/workflows/agents-governance-nuget.yml/badge.svg)](https://github.com/goodtocode/agents-governance/actions/workflows/agents-governance-nuget.yml)
 
@@ -178,7 +199,7 @@ No single pillar is sufficient on its own:
 
 Together, the four pillars make hallucination and inference variability **manageable risks with
 evidence trails**, instead of untraceable, unexplainable, one-off failures. See
-[pipeline-governance-principles.md](../crucible-web/docs/governance/pipeline-governance-principles.md)
+[pipeline-governance-principles.md](docs/governance/pipeline-governance-principles.md)
 in the Crucible product for the full durable governance-lock model (`GovernanceProfile`,
 `GovernanceLockHash`, and the collect/evaluate/record evidence chain) that this package's runtime
 enforcement is designed to interoperate with.
@@ -622,3 +643,21 @@ var enforcer = new GovernanceEnforcer(
 - Hashing still runs unconditionally on every `Enforce` call; only the algorithm changes.
 - `PromptHash`/`InputHash` are never settable directly by consumers, regardless of strategy.
 - Omitting `hashStrategy` uses `DefaultRepeatabilityHashStrategy` automatically — no setup required.
+
+## Compatibility and support
+
+The NuGet package ships `net8.0`, `net10.0`, and `net11.0` assets. The repository pins the current .NET 11 SDK for builds while compiling and testing every supported target framework. New development must preserve the published public API unless a maintainer explicitly approves a major-version change.
+
+Security fixes target the latest published line. Dependency major updates are evaluated independently for each TFM so an older .NET consumer is not forced onto a newer Microsoft/System dependency line. See [SECURITY.md](SECURITY.md) and [SUPPORT.md](SUPPORT.md).
+
+## Development
+
+```powershell
+dotnet restore Goodtocode.Agents.Governance.slnx
+dotnet build Goodtocode.Agents.Governance.slnx --configuration Release --no-restore
+dotnet test Goodtocode.Agents.Governance.slnx --configuration Release --no-build
+dotnet format Goodtocode.Agents.Governance.slnx --no-restore --verify-no-changes
+dotnet pack src/Goodtocode.Agents.Governance/Goodtocode.Agents.Governance.csproj --configuration Release --no-build --output nupkg_output
+```
+
+CI additionally generates and fails on missing coverage output, audits dependencies, validates package metadata and symbol assets, and restores/builds a real consumer for every shipped TFM. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).

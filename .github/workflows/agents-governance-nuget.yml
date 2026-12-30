@@ -10,12 +10,36 @@ on:
       - main
     paths:
       - .github/workflows/agents-governance-nuget.yml
+      - .github/scripts/ci/**
+      - .github/agents.md
+      - .github/copilot-instructions.md
+      - Directory.Build.props
+      - Directory.Build.targets
+      - global.json
+      - README.md
+      - CHANGELOG.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - SUPPORT.md
+      - docs/**
       - src/**
   push:
     branches:
       - main
     paths:
       - .github/workflows/agents-governance-nuget.yml
+      - .github/scripts/ci/**
+      - .github/agents.md
+      - .github/copilot-instructions.md
+      - Directory.Build.props
+      - Directory.Build.targets
+      - global.json
+      - README.md
+      - CHANGELOG.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - SUPPORT.md
+      - docs/**
       - src/**
   workflow_dispatch:
     inputs:
@@ -48,9 +72,6 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     environment: development
-    strategy:
-      matrix:
-        DOTNET_VERSION: ["10.x"]
     env:
       RUNTIME_ENV: "Development"
       CONFIGURATION: "Release"
@@ -61,10 +82,13 @@ jobs:
       - name: checkout
         uses: actions/checkout@v7
 
-      - name: dotnet version ${{ matrix.DOTNET_VERSION }}
+      - name: Install supported .NET SDKs
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: ${{ matrix.DOTNET_VERSION }}
+          dotnet-version: |
+            8.0.x
+            10.0.x
+            11.0.101
 
       - name: Get Semantic Version
         id: get_version
@@ -94,25 +118,54 @@ jobs:
         with:
           languages: csharp
 
-      - name: Build
-        run: |
-          dotnet build ${{ env.SRC_SLN }} --configuration ${{ env.CONFIGURATION }}
+      - name: Restore and audit
+        run: dotnet restore ${{ env.SRC_SLN }} --force-evaluate -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -warnaserror
         shell: pwsh
 
-      - name: Test
-        run: dotnet test ${{ env.SRC_SLN }} --configuration ${{ env.CONFIGURATION }} --no-build
+      - name: Audit packages
+        run: dotnet list ${{ env.SRC_SLN }} package --vulnerable --include-transitive
         shell: pwsh
 
-      - name: Pack NuGet package
+      - name: Verify format
+        run: dotnet format ${{ env.SRC_SLN }} --no-restore --verify-no-changes --severity warn
+        shell: pwsh
+
+      - name: Build without warnings
         run: |
-          dotnet pack ${{ env.SRC_PATH }}/${{ env.PROJECT_PATH }}/${{ env.PROJECT_FILE }} --configuration ${{ env.CONFIGURATION }} --no-build --output nupkg_output --version ${{ steps.get_version.outputs.SEMANTIC_VERSION }}
+          dotnet build ${{ env.SRC_SLN }} --configuration ${{ env.CONFIGURATION }} --no-restore -warnaserror
+        shell: pwsh
+
+      - name: Test every target framework
+        run: |
+          foreach ($framework in @('net8.0', 'net10.0', 'net11.0')) {
+            dotnet test ${{ env.SRC_PATH }}/${{ env.TEST_PATH }}/${{ env.TEST_PROJECT }} --configuration ${{ env.CONFIGURATION }} --framework $framework --no-build
+            if ($LASTEXITCODE -ne 0) { throw "Tests failed for $framework." }
+          }
+        shell: pwsh
+
+      - name: Generate coverage with failure gate
+        run: |
+          & ${{ env.SCRIPTS_PATH }}/ci/Get-CodeCoverage.ps1 -Configuration ${{ env.CONFIGURATION }} -TestRootPath ${{ env.SRC_PATH }}
+        shell: pwsh
+
+      - name: Pack NuGet and symbol packages without warnings
+        run: |
+          dotnet pack ${{ env.SRC_PATH }}/${{ env.PROJECT_PATH }}/${{ env.PROJECT_FILE }} --configuration ${{ env.CONFIGURATION }} --no-build --no-restore --output nupkg_output --version ${{ steps.get_version.outputs.SEMANTIC_VERSION }} -warnaserror -p:EnablePackageValidation=true
+        shell: pwsh
+
+      - name: Validate NuGet package compatibility
+        run: |
+          $package = Get-ChildItem nupkg_output/*.nupkg | Select-Object -First 1
+          & ${{ env.SCRIPTS_PATH }}/ci/Test-NuGetPackage.ps1 -PackagePath $package.FullName
         shell: pwsh
 
       - name: Upload NuGet package artifact
         uses: actions/upload-artifact@v7
         with:
           name: nuget-package
-          path: nupkg_output/*.nupkg
+          path: |
+            nupkg_output/*.nupkg
+            nupkg_output/*.snupkg
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
@@ -126,9 +179,6 @@ jobs:
         (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
         (github.event_name == 'workflow_dispatch' && (github.event.inputs.runcd == 'true' || github.event.inputs.runcd == true) && github.event.inputs.environment == 'production')
     environment: production
-    strategy:
-      matrix:
-        DOTNET_VERSION: ["10.x"]
     env:
       NUGET_OUTPUT: "nupkg_output"
     steps:

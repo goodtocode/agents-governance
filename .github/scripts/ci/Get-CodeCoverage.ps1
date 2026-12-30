@@ -230,7 +230,10 @@ Write-Host ''
 
 foreach ($project in $testProjects) {
     Write-Host "Running: $($project.FullName)"
-    dotnet test $project.FullName --configuration $Configuration --collect:"Code Coverage" -v minimal
+    dotnet test $project.FullName --configuration $Configuration --no-restore --collect:"Code Coverage" -v minimal
+    if ($LASTEXITCODE -ne 0) {
+        throw "Tests failed for '$($project.FullName)' with exit code $LASTEXITCODE."
+    }
 }
 
 $coverageFiles = Get-ChildItem -Path $resolvedRoot -Filter '*.coverage' -Recurse |
@@ -245,6 +248,9 @@ Install-DotnetCoverageTool
 
 Write-Host "Merging $($coverageFiles.Count) coverage file(s)..."
 dotnet-coverage merge $coverageFiles --output $combinedXml --output-format xml | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "Coverage merge failed with exit code $LASTEXITCODE."
+}
 
 if (-not (Test-Path -Path $combinedXml)) {
     Write-Error "Coverage XML was not generated at '$combinedXml'."

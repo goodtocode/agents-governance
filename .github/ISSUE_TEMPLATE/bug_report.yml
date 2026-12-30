@@ -1,0 +1,38 @@
+name: Bug report
+description: Report a reproducible package or repository defect
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Describe the observed behavior and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Provide a minimal, non-sensitive reproduction.
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package version
+    validations:
+      required: true
+  - type: dropdown
+    id: framework
+    attributes:
+      label: Target framework
+      options: [net8.0, net10.0, net11.0]
+    validations:
+      required: true
+  - type: checkboxes
+    id: security
+    attributes:
+      label: Security
+      options:
+        - label: This is not a security vulnerability (security issues follow SECURITY.md).
+          required: true

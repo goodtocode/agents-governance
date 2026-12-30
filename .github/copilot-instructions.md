@@ -19,19 +19,29 @@ Goodtocode.Agents.Governance is a .NET governance library for AI inference workf
 - Keep XML docs and markdown docs aligned with behavior changes.
 
 ## Testing Expectations
-- Build the solution after code changes.
-- Run relevant tests in Goodtocode.Agents.Governance.Tests.
+- Build the solution with the SDK pinned in `global.json`.
+- Test every shipped TFM (`net8.0`, `net10.0`, `net11.0`), either through the multi-target test project or explicit `--framework` runs.
+- Keep coverage generation fail-closed: missing coverage artifacts or summaries are errors.
+- Run package validation and a real package consumer restore/build for every TFM.
 - For workflow/script updates, validate referenced paths and commands against this repo layout.
 
 ## Documentation Expectations
 When modifying docs, keep terms aligned with Sprint 0 artifacts:
-- docs/product/sprint-0/agent-governance-sprint-0-ontology.md
-- docs/product/sprint-0/agent-governance-sprint-0-context-diagram.md
+- docs/product/sprint-0/agents-governance-sprint-0-ontology.md
+- docs/product/sprint-0/agents-governance-sprint-0-context-diagram.md
 
 ## CI/CD Expectations
 - Ensure workflow commands match installed SDK and command semantics.
 - Keep package CI focused on restore/build/test/pack for this solution and project names.
+- CI/package builds must fail on warnings; ordinary local Debug builds remain developer-friendly.
+- Run format verification, package metadata/asset validation, coverage generation, and vulnerability audit.
+- Keep NuGet trusted publishing on OIDC login when the workflow's login action supports it.
 - Avoid environment assumptions that do not exist in this repository.
+
+## Dependency Policy
+- Dependabot may update patch/minor versions in groups.
+- Microsoft/System dependency major upgrades must be evaluated separately for each TFM and must not silently force older target consumers forward.
+- Preserve package API compatibility and do not alter package version properties.
 
 ## Source Control Workflow
 - Leave all changes local and uncommitted. Do not run `git commit`, `git push`, or open pull requests; the maintainer reviews the uncommitted diff first and then commits, pushes, and opens the PR.
