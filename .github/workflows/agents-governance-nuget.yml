@@ -16,12 +16,7 @@ on:
       - Directory.Build.props
       - Directory.Build.targets
       - global.json
-      - README.md
-      - CHANGELOG.md
-      - CONTRIBUTING.md
-      - SECURITY.md
-      - SUPPORT.md
-      - docs/**
+      - Goodtocode.Agents.Governance.slnx
       - src/**
   push:
     branches:
@@ -34,23 +29,23 @@ on:
       - Directory.Build.props
       - Directory.Build.targets
       - global.json
-      - README.md
-      - CHANGELOG.md
-      - CONTRIBUTING.md
-      - SECURITY.md
-      - SUPPORT.md
-      - docs/**
+      - Goodtocode.Agents.Governance.slnx
       - src/**
   workflow_dispatch:
     inputs:
       environment:
         description: "Environment to run"
+        type: choice
+        options:
+          - production
+          - all
         required: true
-        default: "development"
+        default: "production"
       runcd:
         description: "Run CD pipeline"
+        type: boolean
         required: true
-        default: "false"
+        default: false
 
 permissions:
   id-token: write
@@ -81,6 +76,8 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Install supported .NET SDKs
         uses: actions/setup-dotnet@v6
@@ -89,6 +86,14 @@ jobs:
             8.0.x
             10.0.x
             11.0.101
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/*.slnx', '**/*.csproj', '**/packages.lock.json', 'Directory.Build.props', 'Directory.Build.targets') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
 
       - name: Get Semantic Version
         id: get_version
@@ -119,7 +124,16 @@ jobs:
           languages: csharp
 
       - name: Restore and audit
-        run: dotnet restore ${{ env.SRC_SLN }} --force-evaluate -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -warnaserror
+        run: |
+          $restoreArgs = @('restore', '${{ env.SRC_SLN }}', '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-p:NuGetAuditLevel=low', '-warnaserror')
+          if (Get-ChildItem -Path . -Filter packages.lock.json -Recurse -File) {
+            $restoreArgs += '--locked-mode'
+          }
+          else {
+            $restoreArgs += '--force-evaluate'
+          }
+          dotnet @restoreArgs
+          if ($LASTEXITCODE -ne 0) { throw "Restore failed with exit code $LASTEXITCODE." }
         shell: pwsh
 
       - name: Audit packages
@@ -138,15 +152,32 @@ jobs:
       - name: Test every target framework
         run: |
           foreach ($framework in @('net8.0', 'net10.0', 'net11.0')) {
-            dotnet test ${{ env.SRC_PATH }}/${{ env.TEST_PATH }}/${{ env.TEST_PROJECT }} --configuration ${{ env.CONFIGURATION }} --framework $framework --no-build
+            $resultPath = "TestResults/$framework"
+            dotnet test ${{ env.SRC_PATH }}/${{ env.TEST_PATH }}/${{ env.TEST_PROJECT }} --configuration ${{ env.CONFIGURATION }} --framework $framework --no-build --logger "trx;LogFileName=test-results.trx" --results-directory $resultPath
             if ($LASTEXITCODE -ne 0) { throw "Tests failed for $framework." }
           }
         shell: pwsh
+
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: dotnet-results-all
+          path: TestResults
+          if-no-files-found: warn
 
       - name: Generate coverage with failure gate
         run: |
           & ${{ env.SCRIPTS_PATH }}/ci/Get-CodeCoverage.ps1 -Configuration ${{ env.CONFIGURATION }} -TestRootPath ${{ env.SRC_PATH }}
         shell: pwsh
+
+      - name: Upload coverage results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-results
+          path: ${{ env.SRC_PATH }}/TestResults/Coverage
+          if-no-files-found: warn
 
       - name: Pack NuGet and symbol packages without warnings
         run: |
@@ -177,7 +208,7 @@ jobs:
     needs: ci
     if: |
         (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-        (github.event_name == 'workflow_dispatch' && (github.event.inputs.runcd == 'true' || github.event.inputs.runcd == true) && github.event.inputs.environment == 'production')
+        (github.event_name == 'workflow_dispatch' && inputs.runcd && (inputs.environment == 'production' || inputs.environment == 'all'))
     environment: production
     env:
       NUGET_OUTPUT: "nupkg_output"
